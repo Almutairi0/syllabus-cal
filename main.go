@@ -1,7 +1,7 @@
 // syllabus-cal reads one or more "Course Specification" PDFs (the ETEC/NCAAA
 // T-104 template used in the sample files), pulls out the "Student(s)
 // Assessment Activities" table for each course, and turns it into .ics
-// calendar files — one per course, each hinted with its own color.
+// calendar files — one per course
 package main
 
 import (
@@ -27,7 +27,7 @@ import (
 
 type Activity struct {
 	Name    string
-	Weeks   []int // one entry per week number mentioned — "3,6,10" and "2-11" both expand to a list of discrete weeks, not a span
+	Weeks   []int // one entry per week number mentioned — "3,6,10" and "2-11" takes 2 and 11
 	Percent float64
 }
 
