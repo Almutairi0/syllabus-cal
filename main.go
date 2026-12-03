@@ -59,7 +59,9 @@ var (
 	// A table row, e.g. "1.  Quiz-1 02 05%" or "2.  Assignments & Projects 2-11 15%"
 	// or "1 Quizzes 3,6,10 10%". Extracted PDF text has no real newlines between
 	// cells/rows, so this must anchor on the trailing "%" to find row boundaries.
-	rowRe = regexp.MustCompile(`(\d+)\.?\s+(.+?)\s+(\d+(?:\s*[,\-]\s*\d+)*)\s+(\d+(?:\.\d+)?)\s*%`)
+	// A single space inside a week number is an extraction split ("1 4" = 14);
+	// cells are separated by wider gaps. "Every Week" timing goes in week 1.
+	rowRe = regexp.MustCompile(`(\d+)\.?\s+(.+?)\s+(\d+(?: \d+)*(?:\s*[,\-]\s*\d+(?: \d+)*)*|(?i:every\s+week))\s+(\d+(?:\.\d+)?)\s*%`)
 )
 
 // ---------- CLI ----------
@@ -235,24 +237,7 @@ func parseCourse(path string) (Course, error) {
 		return c, err // still return the course metadata; caller logs the warning
 	}
 
-	for _, m := range rowRe.FindAllStringSubmatch(section, -1) {
-		name := strings.Join(strings.Fields(m[2]), " ") // collapse any internal multi-space runs
-		weekSpec := strings.ReplaceAll(m[3], " ", "")
-		pct, _ := strconv.ParseFloat(m[4], 64)
-
-		act := Activity{Name: name, Percent: pct}
-		// Both "," and "-" separate discrete week numbers here, not a span:
-		// "2-11" means week 2 AND week 11 (two separate deadlines), not an
-		// 11-week-long window. Every event ends up a single day.
-		for _, w := range strings.FieldsFunc(weekSpec, func(r rune) bool { return r == ',' || r == '-' }) {
-			if n, err := strconv.Atoi(w); err == nil {
-				act.Weeks = append(act.Weeks, n)
-			}
-		}
-		if len(act.Weeks) > 0 {
-			c.Activities = append(c.Activities, act)
-		}
-	}
+	c.Activities = parseRows(section)
 	return c, nil
 }
 
@@ -266,6 +251,33 @@ func courseHeader(text string) (title, code string) {
 		code = strings.ToUpper(m[1]) + " " + strings.Join(strings.Fields(m[2]), "")
 	}
 	return title, code
+}
+
+// parseRows turns the assessment table text into activities.
+func parseRows(section string) []Activity {
+	var acts []Activity
+	for _, m := range rowRe.FindAllStringSubmatch(section, -1) {
+		name := strings.Join(strings.Fields(m[2]), " ") // collapse any internal multi-space runs
+		weekSpec := strings.ReplaceAll(m[3], " ", "")
+		if strings.HasPrefix(strings.ToLower(weekSpec), "every") {
+			weekSpec = "1"
+		}
+		pct, _ := strconv.ParseFloat(m[4], 64)
+
+		act := Activity{Name: name, Percent: pct}
+		// Both "," and "-" separate discrete week numbers here, not a span:
+		// "2-11" means week 2 AND week 11 (two separate deadlines), not an
+		// 11-week-long window. Every event ends up a single day.
+		for _, w := range strings.FieldsFunc(weekSpec, func(r rune) bool { return r == ',' || r == '-' }) {
+			if n, err := strconv.Atoi(w); err == nil {
+				act.Weeks = append(act.Weeks, n)
+			}
+		}
+		if len(act.Weeks) > 0 {
+			acts = append(acts, act)
+		}
+	}
+	return acts
 }
 
 func extractAssessmentSection(text string) (string, error) {
