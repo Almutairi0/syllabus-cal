@@ -42,7 +42,8 @@ type Course struct {
 
 var (
 	titleRe = regexp.MustCompile(`(?i)Course\s*Title\s*:?\s*(.+?)\s+Course\s*Code\s*:?`)
-	codeRe  = regexp.MustCompile(`(?i)Course\s*Code\s*:?\s*([A-Za-z]{2,6}[\s-]*\d{2,4})`)
+	// Digits may be split by the extractor, e.g. "SENG   36 4" -> "SENG 364".
+	codeRe = regexp.MustCompile(`(?i)Course\s*Code\s*:?\s*([A-Za-z]{2,6})[\s-]*(\d(?:\s*\d){1,3})\b`)
 	// Last-resort guess when the PDF text itself won't match (seen when a
 	// different PDF text-extraction library/version reflows the header
 	// differently): pull something code-shaped straight out of the filename,
@@ -206,12 +207,7 @@ func parseCourse(path string) (Course, error) {
 	c := Course{SourceFile: path}
 	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 
-	if m := titleRe.FindStringSubmatch(text); len(m) == 2 {
-		c.Title = strings.TrimSpace(m[1])
-	}
-	if m := codeRe.FindStringSubmatch(text); len(m) == 2 {
-		c.Code = strings.ToUpper(strings.Join(strings.Fields(m[1]), " "))
-	}
+	c.Title, c.Code = courseHeader(text)
 
 	// Fall back to guessing the code from the filename before giving up
 	// entirely — this is much more useful than dumping the whole filename
@@ -258,6 +254,18 @@ func parseCourse(path string) (Course, error) {
 		}
 	}
 	return c, nil
+}
+
+// courseHeader reads the course title and code from the cover page text;
+// either is "" when not found.
+func courseHeader(text string) (title, code string) {
+	if m := titleRe.FindStringSubmatch(text); len(m) == 2 {
+		title = strings.TrimSpace(m[1])
+	}
+	if m := codeRe.FindStringSubmatch(text); len(m) == 3 {
+		code = strings.ToUpper(m[1]) + " " + strings.Join(strings.Fields(m[2]), "")
+	}
+	return title, code
 }
 
 func extractAssessmentSection(text string) (string, error) {
