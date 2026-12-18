@@ -40,10 +40,28 @@ type Course struct {
 
 // ---------- regexes (validated against the 3 real sample PDFs) ----------
 
+// label builds a pattern for a cover-page label such as "Course Title".
+// The PDF extractor sometimes splits a word into separate text runs and
+// puts spaces inside it ("Cours  e Tit  le"), so whitespace is allowed
+// between any two letters, not only between words.
+func label(words ...string) string {
+	var parts []string
+	for _, w := range words {
+		letters := strings.Split(w, "")
+		parts = append(parts, strings.Join(letters, `\s*`))
+	}
+	return strings.Join(parts, `\s*`)
+}
+
 var (
-	titleRe = regexp.MustCompile(`(?i)Course\s*Title\s*:?\s*(.+?)\s+Course\s*Code\s*:?`)
+	// The title runs from "Course Title:" (or "Course Name:") up to the next
+	// cover-page label. "Program" and the others need their colon, so a title
+	// like "Programming Languages" isn't cut short.
+	titleLabelRe = regexp.MustCompile(`(?i)` + label("Course") + `\s*(?:` + label("Title") + `|` + label("Name") + `)\s*:?`)
+	nextLabelRe  = regexp.MustCompile(`(?i)` + label("Course", "Code") + `|(?:` + label("Program") + `|` + label("Department") + `|` +
+		label("College") + `|` + label("Institution") + `|` + label("Version") + `)\s*:`)
 	// Digits may be split by the extractor, e.g. "SENG   36 4" -> "SENG 364".
-	codeRe = regexp.MustCompile(`(?i)Course\s*Code\s*:?\s*([A-Za-z]{2,6})[\s-]*(\d(?:\s*\d){1,3})\b`)
+	codeRe = regexp.MustCompile(`(?i)` + label("Course", "Code") + `\s*:?\s*([A-Za-z](?:\s?[A-Za-z]){1,5})[\s-]*(\d(?:\s*\d){1,3})\b`)
 	// Last-resort guess when the PDF text itself won't match (seen when a
 	// different PDF text-extraction library/version reflows the header
 	// differently): pull something code-shaped straight out of the filename,
@@ -244,11 +262,18 @@ func parseCourse(path string) (Course, error) {
 // courseHeader reads the course title and code from the cover page text;
 // either is "" when not found.
 func courseHeader(text string) (title, code string) {
-	if m := titleRe.FindStringSubmatch(text); len(m) == 2 {
-		title = strings.TrimSpace(m[1])
+	if loc := titleLabelRe.FindStringIndex(text); loc != nil {
+		rest := text[loc[1]:]
+		if end := nextLabelRe.FindStringIndex(rest); end != nil {
+			title = strings.Join(strings.Fields(rest[:end[0]]), " ")
+		}
+		// Punctuation alone, or a run-on of the whole cover page, is not a title.
+		if !strings.ContainsFunc(title, unicode.IsLetter) || len(title) > 150 {
+			title = ""
+		}
 	}
 	if m := codeRe.FindStringSubmatch(text); len(m) == 3 {
-		code = strings.ToUpper(m[1]) + " " + strings.Join(strings.Fields(m[2]), "")
+		code = strings.ToUpper(strings.Join(strings.Fields(m[1]), "")) + " " + strings.Join(strings.Fields(m[2]), "")
 	}
 	return title, code
 }

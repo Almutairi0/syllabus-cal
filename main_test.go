@@ -22,6 +22,28 @@ func TestCourseHeader(t *testing.T) {
 			code:  "SENG 243",
 		},
 		{
+			name:  "labels split inside words by the extractor",
+			text:  `   Cours  e Tit  le  :  Software Testing & Quality Assurance  Cour  se Co  de  :  SENG  36  4  Program:  Software Engineering`,
+			title: "Software Testing & Quality Assurance",
+			code:  "SENG 364",
+		},
+		{
+			name:  "code before title, title ends at Program",
+			text:  `Course Code: SENG 243 Course Title: Programming Languages & Paradigms Program: Software Engineering`,
+			title: "Programming Languages & Paradigms",
+			code:  "SENG 243",
+		},
+		{
+			name:  "Course Name label",
+			text:  `Course Name : Database Management Systems Course Code : SENG 351`,
+			title: "Database Management Systems",
+			code:  "SENG 351",
+		},
+		{
+			name: "labels with no values",
+			text: `Course Title : Course Code : Program:`,
+		},
+		{
 			name: "no header",
 			text: `Table of Contents: Content Page A. General Information about the course`,
 		},
@@ -31,6 +53,33 @@ func TestCourseHeader(t *testing.T) {
 			title, code := courseHeader(tt.text)
 			if title != tt.title || code != tt.code {
 				t.Errorf("got title=%q code=%q, want title=%q code=%q", title, code, tt.title, tt.code)
+			}
+		})
+	}
+}
+
+func TestParseCourseReadsNameFromPDF(t *testing.T) {
+	tests := []struct{ file, title, code string }{
+		// Built with split text runs, so the extracted cover reads
+		// "Cours  e Tit  le : ... Cour  se Co  de : SENG  36  4". The file
+		// name has no course code in it, so before the fix the whole file
+		// name became the course title and code.
+		{"testdata/Course Specifications V2022-Eng.pdf", "Software Testing & Quality Assurance", "SENG 364"},
+		{"assets/SENG-243 T104 Course Specifications V2022-Eng.pdf", "Programming Languages & Paradigms", "SENG 243"},
+		{"assets/SENG-351 T104 Course Specifications V2022-Eng.pdf", "Database Management Systems", "SENG 351"},
+		{"assets/SENG-352 T104 Course Specifications V2022-Eng.pdf", "Software Design & Architecture", "SENG 352"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			c, err := parseCourse(tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Title != tt.title || c.Code != tt.code {
+				t.Errorf("got title=%q code=%q, want title=%q code=%q", c.Title, c.Code, tt.title, tt.code)
+			}
+			if len(c.Activities) == 0 {
+				t.Error("no assessment rows parsed")
 			}
 		})
 	}
